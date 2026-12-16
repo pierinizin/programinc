@@ -48,6 +48,7 @@ import {
   exportVeiculosXlsx,
   exportHistoricoXlsx,
 } from './exportProgramacaoXlsx';
+import { exportEquipesPeriodo } from './lib/equipesPeriodoXlsx';
 import { exportProgramacaoPdfModelo03 } from './exportProgramacaoPdf';
 
 /* Tipos de serviço, motivos de "não realizado", funções, tipos de veículo,
@@ -305,6 +306,9 @@ function AppInner() {
   const [salvandoFoto, setSalvandoFoto] = useState(false);
   const [exportModelo02Form, setExportModelo02Form] = useState({ de: today(), ate: today() });
   const [exportandoModelo02, setExportandoModelo02] = useState(false);
+  // Modelo 04 — equipes por período (lib/equipesPeriodoXlsx.js)
+  const [exportEquipesForm, setExportEquipesForm] = useState({ de: today(), ate: today() });
+  const [exportandoEquipes, setExportandoEquipes] = useState(false);
 
   /* Documentos ficam FORA de `db` de propósito: só admin enxerga, a carga é
      mais cara (uma view que cruza pessoa × tipo) e não tem por que entrar no
@@ -2054,6 +2058,46 @@ function AppInner() {
     }
   }
 
+  /* Período padrão do Modelo 04: a semana (segunda a domingo) da data aberta
+     na Programação. Os atalhos trocam para a semana ou o mês. */
+  function periodoDe(tipo, base) {
+    const d = new Date(`${base}T12:00:00`);
+    const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+    if (tipo === 'mes') {
+      return { de: iso(new Date(d.getFullYear(), d.getMonth(), 1, 12)), ate: iso(new Date(d.getFullYear(), d.getMonth() + 1, 0, 12)) };
+    }
+    const seg = new Date(d); seg.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const dom = new Date(seg); dom.setDate(seg.getDate() + 6);
+    return { de: iso(seg), ate: iso(dom) };
+  }
+
+  async function exportarEquipesPeriodo() {
+    const { de, ate } = exportEquipesForm;
+    if (!de || !ate) {
+      notificar({ mensagem: 'Selecione a data inicial e a data final do período.', variante: 'atencao' });
+      return;
+    }
+    if (ate < de) {
+      notificar({ mensagem: 'A data final não pode ser anterior à data inicial.', variante: 'atencao' });
+      return;
+    }
+    setExportandoEquipes(true);
+    try {
+      const r = await exportEquipesPeriodo(dbTrecho, de, ate);
+      notificar({
+        mensagem: r.nEquipes
+          ? `Exportado: ${r.nEquipes} ${r.nEquipes === 1 ? 'equipe' : 'equipes'} e ${r.nPessoas} ${r.nPessoas === 1 ? 'colaborador' : 'colaboradores'} no período.`
+          : 'Exportado — nenhuma equipe programada neste período.',
+        variante: 'sucesso',
+      });
+      setModal(null);
+    } catch (error) {
+      notificar({ titulo: 'Exportar Modelo 04', mensagem: error.message || 'Não foi possível exportar. Tente novamente.', variante: 'erro' });
+    } finally {
+      setExportandoEquipes(false);
+    }
+  }
+
   async function saveProgramacao() {
     if (!programacaoForm.tipoEquipe || !programacaoForm.cidade || !programacaoForm.contratante || !programacaoForm.encarregadoId) {
       notificar({ mensagem: 'Preencha os campos principais da programação.', variante: 'atencao' });
@@ -3058,6 +3102,7 @@ function AppInner() {
                   : 'Registrar atestado ou licença')}
                 {modal === 'ferias' && (feriasForm.id ? 'Editar Férias' : 'Registrar Férias')}
                 {modal === 'exportarModelo02' && 'Exportar Modelo 02'}
+                {modal === 'exportarEquipes' && 'Exportar Modelo 04 — Equipes por período'}
               </strong>
               <button className="icon-btn" onClick={() => setModal(null)}>×</button>
             </div>
@@ -3433,6 +3478,39 @@ function AppInner() {
                 </div>
               </div>
             )}
+
+            {modal === 'exportarEquipes' && (
+              <div className="form-grid two">
+                <p className="small-muted full">
+                  Um Excel com todas as equipes de cada dia do período e o nome de quem
+                  estava em cada uma. Três abas: <b>Por dia</b>, <b>Por colaborador</b> (com
+                  filtro) e <b>Resumo</b> (dias em equipe de cada pessoa). Equipes não
+                  realizadas entram marcadas, com o motivo.
+                </p>
+                <div className="full exp-atalhos">
+                  <button type="button" className="ghost-btn" onClick={() => setExportEquipesForm(periodoDe('semana', selectedDate))}>Semana de {selectedDate.slice(8, 10)}/{selectedDate.slice(5, 7)}</button>
+                  <button type="button" className="ghost-btn" onClick={() => setExportEquipesForm(periodoDe('mes', selectedDate))}>Mês inteiro</button>
+                </div>
+                <Input
+                  label="De"
+                  type="date"
+                  value={exportEquipesForm.de}
+                  onChange={(v) => setExportEquipesForm({ ...exportEquipesForm, de: v })}
+                />
+                <Input
+                  label="Até"
+                  type="date"
+                  value={exportEquipesForm.ate}
+                  onChange={(v) => setExportEquipesForm({ ...exportEquipesForm, ate: v })}
+                />
+                <div className="modal-actions full">
+                  <button className="ghost-btn" onClick={() => setModal(null)} disabled={exportandoEquipes}>Cancelar</button>
+                  <button className="primary-btn" onClick={exportarEquipesPeriodo} disabled={exportandoEquipes}>
+                    {exportandoEquipes ? 'Exportando…' : 'Exportar'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ));
@@ -3618,6 +3696,16 @@ function AppInner() {
                     </button>
                     <button className="ghost-btn" onClick={() => exportProgramacaoPdfModelo03(dbTrecho, selectedDate)}>
                       Exportar Modelo 03
+                    </button>
+                    <button
+                      className="ghost-btn"
+                      title="Equipes por período: todas as equipes de cada dia e quem estava nelas"
+                      onClick={() => {
+                        setExportEquipesForm(periodoDe('semana', selectedDate));
+                        setModal('exportarEquipes');
+                      }}
+                    >
+                      Exportar Modelo 04
                     </button>
                   </>
                 )}

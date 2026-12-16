@@ -4716,3 +4716,7 @@ body.par-arrastando, body.par-arrastando * { cursor: grabbing !important; user-s
 .patio-horas { font: 700 10px var(--fonte-dado); color: var(--ac, var(--tinta-media)); margin-left: -2px; }
 .fp-arquivo { display: grid; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--tinta-media); }
 .fp-arquivo input { font-size: 12px; }
+
+/* Modelo 04: atalhos de período */
+.exp-atalhos { display: flex; gap: 8px; flex-wrap: wrap; }
+.exp-atalhos .ghost-btn { padding: 6px 12px; font-size: 12.5px; }
